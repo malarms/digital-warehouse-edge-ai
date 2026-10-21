@@ -31,18 +31,6 @@ logger = logging.getLogger("warehouse.app")
 from ultralytics import YOLO
 state.model = YOLO(MODEL_PATH)
 
-# Load saved warp matrix if available
-from backend.paths import get_warp_path
-import numpy as np
-import os as _os
-_warp_path = get_warp_path()
-if _warp_path.exists():
-    try:
-        state.warp_matrix = np.load(_warp_path)
-        logger.info(f"Warp matrix loaded from {_warp_path}")
-    except Exception as e:
-        logger.warning(f"Failed to load warp matrix: {e}")
-
 app = FastAPI()
 
 # ── CORS ──────────────────────────────────────────────────────────────────

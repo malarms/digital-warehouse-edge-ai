@@ -51,7 +51,6 @@ from backend.config import (
     MAX_ITEMS_PER_SHELF,
     NUM_CLASSES,
 )
-from backend.paths import get_warp_path
 from backend.camera import open_camera
 from backend.inventory import (
     SHELF_REGIONS,
@@ -94,14 +93,6 @@ except ImportError:
 logger = logging.getLogger("warehouse.inference")
 
 
-# ── Warp helper ────────────────────────────────────────────────────────────
-
-def _apply_warp(frame: np.ndarray) -> np.ndarray:
-    if state.warp_matrix is not None:
-        return cv2.warpPerspective(frame, state.warp_matrix, (WARP_W, WARP_H))
-    return frame
-
-
 # ── Latest-frame grabber ─────────────────────────────────────────────────
 _latest_raw: np.ndarray | None = None
 _raw_lock = threading.Lock()
@@ -131,7 +122,7 @@ def _grab_latest() -> np.ndarray | None:
 # ── Docking Point Helpers ──────────────────────────────────────────────────
 
 def _crop_docking_roi(frame: np.ndarray) -> np.ndarray:
-    """Crop the docking point ROI from the warped frame."""
+    """Crop the docking point ROI from the raw frame."""
     x1, y1, x2, y2 = DOCKING_ROI
     # Ensure coordinates are within frame bounds
     h, w = frame.shape[:2]
@@ -373,7 +364,7 @@ def run_inference(frame: np.ndarray) -> tuple[dict, np.ndarray]:
 
     # HUD
     total = sum(shelf_total(c) for c in current_inventory.values())
-    mode = "WARPED" if state.warp_matrix is not None else "RAW"
+    mode = "RAW"
     clients = manager.client_count()
     docking_status = f"DOCK: {majority_class if majority_class else 'EMPTY'}"
     cv2.rectangle(vis, (0, 0), (520, 36), (0, 0, 0), -1)
@@ -443,10 +434,9 @@ def inference_loop():
             # Still grab frames for debug display but skip inference
             raw = _grab_latest()
             if raw is not None:
-                frame = _apply_warp(raw)
                 # Just update debug frame with a paused overlay
                 with state.debug_lock:
-                    placeholder = frame.copy()
+                    placeholder = raw.copy()
                     cv2.rectangle(placeholder, (0,0), (placeholder.shape[1],40), (0,0,0), -1)
                     cv2.putText(placeholder, "MANUAL MODE - Inference Paused", (10,26), FONT, 0.8, (0,255,255), 2)
                     state.debug_frame = placeholder
@@ -458,8 +448,7 @@ def inference_loop():
             time.sleep(0.05)
             continue
 
-        frame = _apply_warp(raw)
-        inventory, annotated = run_inference(frame)
+        inventory, annotated = run_inference(raw)
 
         # Non-blocking debug frame swap
         with state.debug_lock:
