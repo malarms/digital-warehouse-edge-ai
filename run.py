@@ -34,43 +34,7 @@ from backend.config import (
     CAMERA_INDEX as DEFAULT_CAMERA_INDEX,
 )
 from backend.paths import get_warp_path, get_roi_path
-
-
-# =============================================================================
-# UTILITY — open camera safely (cross-platform)
-# =============================================================================
-def open_camera(index: int) -> cv2.VideoCapture:
-    """Open camera with cross-platform backend selection."""
-    # On Linux/Jetson, use V4L2; on Windows, try DSHOW then default
-    backends = []
-    if sys.platform.startswith('linux'):
-        backends = [cv2.CAP_V4L2, cv2.CAP_ANY]
-    elif sys.platform == 'win32':
-        backends = [cv2.CAP_DSHOW, cv2.CAP_ANY]
-    else:
-        backends = [cv2.CAP_ANY]
-
-    for backend in backends:
-        cap = cv2.VideoCapture(index, backend)
-        if cap.isOpened():
-            # Minimize buffer for low latency
-            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-            return cap
-
-    # Last resort: default
-    return cv2.VideoCapture(index)
-
-
-def grab_frame(index: int) -> np.ndarray | None:
-    """Open camera, flush buffer, return one frame, release."""
-    cap = open_camera(index)
-    if not cap.isOpened():
-        return None
-    for _ in range(8):
-        cap.read()
-    ret, frame = cap.read()
-    cap.release()
-    return frame if ret else None
+from backend.camera import open_camera, grab_frame
 
 
 # =============================================================================
@@ -427,6 +391,10 @@ def main():
     from importlib import reload
     import backend.inventory as inventory_module
     reload(inventory_module)
+
+    # Refresh inference module's shelf regions and DOCKING_ROI
+    import backend.inference as inference_module
+    inference_module.refresh_shelf_regions()
 
     # ── Step 3: start server ──────────────────────────────────────────────
     print("\nStarting FastAPI server on http://0.0.0.0:8000 ...")

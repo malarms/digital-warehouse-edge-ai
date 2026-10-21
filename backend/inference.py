@@ -62,12 +62,22 @@ from backend.inventory import (
     assign_to_shelf,
     get_shelf_item_count,
     assign_to_shelf_based_on_frontend,
+    load_shelf_regions as _load_shelf_regions,
 )
 
 # Override DOCKING_ROI to always match shelf A's ROI from loaded regions
 # This ensures docking point aligns with shelf A regardless of warp/ROI changes
 DOCKING_ROI = SHELF_REGIONS.get("A", (0, 0, 0, 0))
 from backend.websocket import manager
+
+
+def refresh_shelf_regions():
+    """Refresh SHELF_REGIONS and DOCKING_ROI from inventory module.
+    Call after inventory.reload_regions() to update inference references."""
+    global SHELF_REGIONS, DOCKING_ROI
+    SHELF_REGIONS = _load_shelf_regions()
+    DOCKING_ROI = SHELF_REGIONS.get("A", (0, 0, 0, 0))
+    logger.info(f"Refreshed shelf regions: {sorted(SHELF_REGIONS.keys())}, DOCKING_ROI: {DOCKING_ROI}")
 
 try:
     from alerts import check_alert
