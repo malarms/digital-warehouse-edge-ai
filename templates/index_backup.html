@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Warehouse Digital Twin - PBL Project</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: #1a1a1a;
+    color: #e0e0e0;
+    font-family: 'Courier New', monospace;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── TOP BAR ── */
+  #topbar {
+    background: #111;
+    border-bottom: 2px solid #333;
+    padding: 8px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  #topbar h1 {
+    font-size: 14px;
+    color: #00ff88;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  #topbar .sub {
+    font-size: 10px;
+    color: #777;
+    margin-top: 2px;
+  }
+  #topbar .right {
+    text-align: right;
+    font-size: 11px;
+  }
+  #ws-status {
+    display: inline-block;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #cc3333;
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+  #ws-status.online { background: #00ff88; }
+  #clock { color: #888; font-size: 11px; }
+
+  /* ── MAIN SPLIT ── */
+  #main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ── LEFT: 3D TWIN ── */
+  #twin-panel {
+    width: 50%;
+    height: 100%;
+    position: relative;
+    border-right: 2px solid #333;
+    background: #0d0d0d;
+    overflow: hidden;
+  }
+  #c {
+    position: absolute;
+    inset: 0;
+  }
+  #twin-controls {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 6px;
+    z-index: 10;
+  }
+  .btn {
+    background: #222;
+    border: 1px solid #444;
+    color: #aaa;
+    padding: 5px 10px;
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .btn:hover { background: #333; color: #fff; border-color: #00ff88; }
+  #twin-hint {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    font-size: 10px;
+    color: #666;
+    z-index: 10;
+    line-height: 1.6;
+    background: rgba(13, 13, 13, 0.7);
+    padding: 4px 6px;
+    border: 1px solid #222;
+  }
+  #tooltip3d {
+    position: absolute;
+    background: #111;
+    border: 1px solid #00ff88;
+    padding: 5px 8px;
+    font-size: 10px;
+    color: #00ff88;
+    pointer-events: none;
+    z-index: 20;
+    display: none;
+    line-height: 1.6;
+  }
+
+  /* ── RIGHT: DASHBOARD ── */
+  #dashboard {
+    width: 50%;
+    height: 100%;
+    overflow-y: auto;
+    padding: 12px;
+    background: #141414;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .card {
+    background: #1e1e1e;
+    border: 1px solid #333;
+    padding: 10px 12px;
+    flex-shrink: 0;
+  }
+  .card-title {
+    font-size: 10px;
+    color: #999;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    border-bottom: 1px solid #2a2a2a;
+    padding-bottom: 6px;
+    margin-bottom: 10px;
+  }
+
+  /* shelf grid */
+  .shelf-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .shelf-cell {
+    border: 1px solid #333;
+    padding: 6px 4px;
+    text-align: center;
+    cursor: pointer;
+    min-height: 52px;
+    position: relative;
+    background: #181818;
+  }
+  .shelf-cell:hover { border-color: #555; }
+  .shelf-cell.has-items { border-color: #444; }
+  .cell-label {
+    font-size: 9px;
+    color: #888;
+    margin-bottom: 4px;
+  }
+  .cell-pips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    justify-content: center;
+    min-height: 18px;
+  }
+  .pip {
+    width: 8px;
+    height: 8px;
+    display: inline-block;
+  }
+  .pip.screws  { background: #3a7bd5; border-radius: 1px; }
+  .pip.nuts    { background: #d5913a; border-radius: 50%; }
+  .pip.bolts   { background: #00ff88; border-radius: 1px; }
+  .pip.washers { background: #aabbcc; border-radius: 50%; }
+  .cell-count {
+    font-size: 9px;
+    color: #666;
+    margin-top: 3px;
+  }
+
+  /* stats row */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .stat-box {
+    background: #181818;
+    border: 1px solid #2a2a2a;
+    padding: 8px 4px;
+    text-align: center;
+  }
+  .stat-num {
+    font-size: 22px;
+    font-weight: bold;
+    line-height: 1;
+  }
+  .stat-num.blue   { color: #3a7bd5; }
+  .stat-num.amber  { color: #d5913a; }
+  .stat-num.green  { color: #00ff88; }
+  .stat-num.silver { color: #aabbcc; }
+  .stat-num.white  { color: #e8e8e8; }
+  .stat-label {
+    font-size: 9px;
+    color: #888;
+    margin-top: 4px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .stat-dot {
+    display: inline-block;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    margin-right: 3px;
+    vertical-align: middle;
+    position: relative;
+    top: -1px;
+  }
+
+  /* capacity bar */
+  .cap-bar-wrap { margin-top: 4px; }
+  .cap-bar-bg {
+    height: 6px;
+    background: #2a2a2a;
+    border: 1px solid #333;
+    margin-top: 4px;
+  }
+  .cap-bar-fill {
+    height: 100%;
+    background: #00ff88;
+    transition: width 0.4s;
+  }
+  .cap-bar-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9px;
+    color: #888;
+    margin-top: 3px;
+  }
+
+  /* log */
+  #log-box {
+    height: 110px;
+    overflow-y: auto;
+    background: #111;
+    border: 1px solid #2a2a2a;
+    padding: 6px;
+    font-size: 10px;
+    color: #555;
+    line-height: 1.7;
+  }
+  #log-box .log-line { color: #666; }
+  #log-box .log-line.new { color: #00cc66; }
+  #log-box .log-line.warn { color: #cc8800; }
+  #log-box .log-line.err { color: #cc3333; }
+
+  /* per-shelf table */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 10px;
+  }
+  th {
+    text-align: left;
+    font-size: 9px;
+    color: #888;
+    border-bottom: 1px solid #2a2a2a;
+    padding: 4px 6px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  td {
+    padding: 4px 6px;
+    border-bottom: 1px solid #222;
+    color: #999;
+    vertical-align: middle;
+  }
+  tr:hover td { background: #1a1a1a; }
+  .td-screws  { color: #3a7bd5; font-weight: bold; }
+  .td-nuts    { color: #d5913a; font-weight: bold; }
+  .td-bolts   { color: #00ff88; font-weight: bold; }
+  .td-washers { color: #aabbcc; font-weight: bold; }
+  .td-bar { width: 52px; }
+  .mini-bar-bg { height: 4px; background: #222; }
+  .mini-bar-fill { height: 100%; background: #00ff88; }
+
+  /* chart */
+  #chart-canvas {
+    width: 100%;
+    height: 120px;
+    background: #111;
+    border: 1px solid #2a2a2a;
+    display: block;
+  }
+
+  /* scrollbar */
+  #dashboard::-webkit-scrollbar { width: 4px; }
+  #dashboard::-webkit-scrollbar-track { background: #111; }
+  #dashboard::-webkit-scrollbar-thumb { background: #333; }
+
+  /* ── SENSOR PANEL ── */
+  .sensor-panel {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .shelf-sensor-card {
+    background: #181818;
+    border: 1px solid #2a2a2a;
+    padding: 8px 8px 7px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    transition: border-color 0.3s;
+  }
+  .shelf-sensor-card.occupied { border-color: #00ff88; }
+  .shelf-sensor-card.empty    { border-color: #2a2a2a; }
+  .shelf-sensor-title {
+    font-size: 9px;
+    color: #888;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+  }
+  /* IR */
+  .ir-row { display:flex; align-items:center; gap:5px; }
+  .ir-label { font-size:9px; color:#666; text-transform:uppercase; letter-spacing:1px; flex:1; }
+  .ir-orb {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: #1a1a1a; border: 1px solid #333;
+    flex-shrink: 0;
+    transition: background 0.3s, box-shadow 0.3s, border-color 0.3s;
+  }
+  .ir-orb.clear {
+    background: #00ff88; border-color: #00ff88;
+    box-shadow: 0 0 5px 1px rgba(0,255,136,0.5), 0 0 10px 2px rgba(0,255,136,0.2);
+    animation: irPulse 2.4s ease-in-out infinite;
+  }
+  .ir-orb.blocked {
+    background: #cc3333; border-color: #cc3333;
+    box-shadow: 0 0 5px 1px rgba(204,51,51,0.55), 0 0 10px 2px rgba(204,51,51,0.2);
+    animation: irPulseBlocked 1.6s ease-in-out infinite;
+  }
+  @keyframes irPulse {
+    0%,100% { box-shadow: 0 0 5px 1px rgba(0,255,136,0.5),  0 0 10px 2px rgba(0,255,136,0.2); }
+    50%      { box-shadow: 0 0 8px 3px rgba(0,255,136,0.65), 0 0 16px 4px rgba(0,255,136,0.25); }
+  }
+  @keyframes irPulseBlocked {
+    0%,100% { box-shadow: 0 0 5px 1px rgba(204,51,51,0.55),  0 0 10px 2px rgba(204,51,51,0.2); }
+    50%      { box-shadow: 0 0 8px 3px rgba(204,51,51,0.7),   0 0 16px 4px rgba(204,51,51,0.25); }
+  }
+  .ir-status-text {
+    font-size: 9px; font-weight: bold; letter-spacing: 1px;
+    text-transform: uppercase; flex-shrink: 0;
+  }
+  .ir-status-text.clear   { color: #00cc66; }
+  .ir-status-text.blocked { color: #cc3333; }
+  /* Weight */
+  .weight-row { display:flex; align-items:flex-end; gap:4px; margin-top:1px; }
+  .weight-value {
+    font-size: 20px; font-weight: bold; line-height:1;
+    color: #d5913a; font-variant-numeric: tabular-nums;
+    transition: color 0.4s;
+  }
+  .weight-value.heavy { color: #cc3333; }
+  .weight-unit { font-size:9px; color:#777; text-transform:uppercase; letter-spacing:1px; margin-bottom:2px; }
+  .weight-bar-bg {
+    height: 4px; background: #2a2a2a; border: 1px solid #333; margin-top:2px;
+  }
+  .weight-bar-fill {
+    height:100%; background: #d5913a;
+    transition: width 0.5s ease;
+  }
+  .weight-sublabel {
+    font-size:9px; color:#666; text-transform:uppercase; letter-spacing:1px;
+    margin-top:2px; display:flex; justify-content:space-between;
+  }
+  .sensor-badge {
+    position:absolute; top:5px; right:6px;
+    font-size:8px; color:#333; letter-spacing:1px; text-transform:uppercase;
+  }
+  .sensor-badge.live { color:#00cc66; }
+
+  /* ── WEIGHT VERIFICATION CARD ── */
+  #verify-card {
+    background: #161616;
+    border: 1px solid #2a2a2a;
+    padding: 10px 12px;
+  }
+  #verify-status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  #verify-shelf-label {
+    font-size: 9px;
+    color: #777;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+  }
+  #verify-badge {
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    padding: 2px 8px;
+    border-radius: 2px;
+  }
+  #verify-badge.confirmed { background: #002a1a; color: #00ff88; border: 1px solid #00ff88; }
+  #verify-badge.mismatch  { background: #2a0000; color: #ff4444; border: 1px solid #ff4444; }
+  #verify-badge.pending   { background: #1a1600; color: #aa8800; border: 1px solid #555500; }
+  .vr-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0;
+    border-bottom: 1px solid #1e1e1e;
+    font-size: 10px;
+  }
+  .vr-row:last-child { border-bottom: none; }
+  .vr-label { color: #666; }
+  .vr-value { color: #aaa; font-family: 'Courier New', monospace; }
+  .vr-value.ok  { color: #00ff88; }
+  .vr-value.bad { color: #ff4444; }
+  #wt-breakdown { margin-top: 10px; border-top: 1px solid #2a2a2a; padding-top: 8px; }
+  #wt-breakdown-title { font-size: 9px; color: #777; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 6px; }
+  #wt-table { width: 100%; border-collapse: collapse; font-size: 9px; }
+  #wt-table th { color: #666; font-size: 8px; letter-spacing: 1px; padding: 3px 4px; border-bottom: 1px solid #2a2a2a; text-align: left; }
+  #wt-table td { padding: 3px 4px; border-bottom: 1px solid #1a1a1a; color: #777; font-family: 'Courier New', monospace; }
+  #wt-table td:first-child { color: #aaa; }
+  #wt-table tr.wt-summary td { color: #555; border-top: 1px solid #2a2a2a; border-bottom: none; padding-top: 5px; }
+  #wt-table tr.wt-summary td.ok  { color: #00ff88; }
+  #wt-table tr.wt-summary td.bad { color: #ff4444; }
+  .shelf-cell .cell-verify { position: absolute; bottom: 3px; right: 4px; font-size: 8px; font-weight: bold; }
+  .shelf-cell .cell-verify.confirmed { color: #00cc66; }
+  .shelf-cell .cell-verify.mismatch  { color: #cc3333; }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div id="topbar">
+  <div>
+    <h1>Warehouse Digital Twin</h1>
+    <div class="sub">PBL Smart Warehousing &nbsp;|&nbsp; YOLO v8 + Three.js + FastAPI</div>
+  </div>
+  <div class="right">
+    <span id="ws-status"></span><span id="ws-label">DISCONNECTED</span>
+    &nbsp;&nbsp;
+    <span id="clock">--:--:--</span>
+  </div>
+</div>
+
+<!-- MAIN SPLIT -->
+<div id="main">
+
+  <!-- LEFT: 3D TWIN -->
+  <div id="twin-panel">
+    <div id="c"></div>
+    <div id="tooltip3d"></div>
+    <div id="twin-hint">
+      drag = rotate &nbsp; scroll = zoom &nbsp; dbl = remove<br>
+      click = screw &nbsp; right-click = nut<br>
+      shift+click = bolt &nbsp; ctrl+click = washer
+    </div>
+    <div id="twin-controls">
+      <button class="btn" onclick="setView('front')">front</button>
+      <button class="btn" onclick="setView('iso')">iso</button>
+      <button class="btn" onclick="setView('top')">top</button>
+      <button class="btn" onclick="resetItems()">clear</button>
+      <button class="btn" onclick="fillRandom()">random</button>
+      <button class="btn" onclick="sendGantryKey('p')" title="key: P">pick</button>
+      <button class="btn" onclick="sendGantryKey('o')" title="key: O">place</button>
+      <button class="btn" onclick="sendGantryKey('escape')" title="key: Esc" style="border-color:#cc3333;color:#ff6666">stop</button>
+    </div>
+  </div>
+
+  <!-- RIGHT: DASHBOARD -->
+  <div id="dashboard">
+
+    <!-- SENSOR READINGS: IR + WEIGHT (Shelves A, B, C) -->
+    <div class="card">
+      <div class="card-title">// shelf sensors &nbsp;<span style="font-size:9px;color:#555">hx711 · ir proximity</span></div>
+      <div class="sensor-panel">
+        <div class="shelf-sensor-card empty" id="sensor-card-A">
+          <span class="sensor-badge" id="sensor-badge-A">SIM</span>
+          <div class="shelf-sensor-title">Shelf A</div>
+          <div class="ir-row"><div class="ir-label">IR</div><div class="ir-orb" id="ir-orb-A"></div><div class="ir-status-text" id="ir-text-A">—</div></div>
+          <div class="weight-row"><div class="weight-value" id="wt-val-A">0.000</div><div class="weight-unit">kg</div></div>
+          <div class="weight-bar-bg"><div class="weight-bar-fill" id="wt-bar-A" style="width:0%"></div></div>
+        </div>
+        <div class="shelf-sensor-card empty" id="sensor-card-B">
+          <span class="sensor-badge" id="sensor-badge-B">SIM</span>
+          <div class="shelf-sensor-title">Shelf B</div>
+          <div class="ir-row"><div class="ir-label">IR</div><div class="ir-orb" id="ir-orb-B"></div><div class="ir-status-text" id="ir-text-B">—</div></div>
+          <div class="weight-row"><div class="weight-value" id="wt-val-B">0.000</div><div class="weight-unit">kg</div></div>
+          <div class="weight-bar-bg"><div class="weight-bar-fill" id="wt-bar-B" style="width:0%"></div></div>
+        </div>
+        <div class="shelf-sensor-card empty" id="sensor-card-C">
+          <span class="sensor-badge" id="sensor-badge-C">SIM</span>
+          <div class="shelf-sensor-title">Shelf C</div>
+          <div class="ir-row"><div class="ir-label">IR</div><div class="ir-orb" id="ir-orb-C"></div><div class="ir-status-text" id="ir-text-C">—</div></div>
+          <div class="weight-row"><div class="weight-value" id="wt-val-C">0.000</div><div class="weight-unit">kg</div></div>
+          <div class="weight-bar-bg"><div class="weight-bar-fill" id="wt-bar-C" style="width:0%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- WEIGHT CROSS-VERIFICATION CARD -->
+    <div class="card">
+      <div class="card-title">// weight cross-verification &nbsp;<span style="font-size:9px;color:#444">yolo ↔ hx711</span></div>
+      <div id="verify-card">
+        <div id="verify-status-row">
+          <span id="verify-shelf-label">awaiting sensor input</span>
+          <span id="verify-badge" class="pending">PENDING</span>
+        </div>
+        <div class="vr-row"><span class="vr-label">Shelf</span><span class="vr-value" id="vr-shelf">—</span></div>
+        <div class="vr-row"><span class="vr-label">Detected</span><span class="vr-value" id="vr-count">—</span></div>
+        <div class="vr-row"><span class="vr-label">Sensor</span><span class="vr-value" id="vr-sensor">—</span></div>
+        <div id="wt-breakdown">
+          <div id="wt-breakdown-title">weight breakdown</div>
+          <table id="wt-table"><thead><tr><th>class</th><th>cnt</th><th>kg</th></tr></thead><tbody id="wt-tbody"></tbody></table>
+        </div>
+      </div>
+    </div>
+
+    <!-- STATS -->
+    <div class="card">
+      <div class="card-title">// inventory summary</div>
+      <div class="stats-row">
+        <div class="stat-box" style="border-color:#3a7bd5;border-width:2px"><div class="stat-num blue" id="d-screws">0</div><div class="stat-label">screws</div></div>
+        <div class="stat-box" style="border-color:#d5913a;border-width:2px"><div class="stat-num amber" id="d-nuts">0</div><div class="stat-label">nuts</div></div>
+        <div class="stat-box" style="border-color:#00ff88;border-width:2px"><div class="stat-num green" id="d-bolts">0</div><div class="stat-label">bolts</div></div>
+        <div class="stat-box" style="border-color:#aabbcc;border-width:2px"><div class="stat-num silver" id="d-washers">0</div><div class="stat-label">washers</div></div>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:6px;">
+        <div class="stat-box" style="flex:1"><div class="stat-num white" id="d-total">0</div><div class="stat-label">total</div></div>
+        <div class="stat-box" style="flex:2">
+          <div class="cap-bar-label"><span>capacity</span><span id="d-pct">0%</span></div>
+          <div class="cap-bar-bg"><div class="cap-bar-fill" id="d-capbar" style="width:0%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SHELF MAP -->
+    <div class="card">
+      <div class="card-title" id="map-toggle" onclick="toggleSection('shelf-map-body','map-arrow')">
+        <span>// shelf map</span><span id="map-arrow">▼</span>
+      </div>
+      <div id="shelf-map-body" style="display:block;margin-top:10px">
+        <div class="shelf-grid" id="shelf-map"></div>
+      </div>
+    </div>
+
+    <!-- PER-SHELF TABLE -->
+    <div class="card">
+      <div class="card-title" id="table-toggle" onclick="toggleSection('shelf-table-body','table-arrow')">
+        <span>// per-shelf breakdown</span><span id="table-arrow">▼</span>
+      </div>
+      <div id="shelf-table-body" style="display:block;margin-top:10px">
+        <table>
+          <thead><tr><th>slot</th><th>screws</th><th>nuts</th><th>bolts</th><th>washers</th><th>tot</th><th class="td-bar">fill</th></tr></thead>
+          <tbody id="shelf-table"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- BAR CHART -->
+    <div class="card">
+      <div class="card-title" id="chart-toggle" onclick="toggleSection('chart-body','chart-arrow')">
+        <span>// items per slot</span><span id="chart-arrow">▼</span>
+      </div>
+      <div id="chart-body" style="display:block;margin-top:10px">
+        <canvas id="chart-canvas"></canvas>
+      </div>
+    </div>
+
+    <!-- EVENT LOG -->
+    <div class="card">
+      <div class="card-title" id="log-toggle" onclick="toggleSection('log-body','log-arrow')">
+        <span>// event log</span><span id="log-arrow">▼</span>
+      </div>
+      <div id="log-body" style="display:block;margin-top:6px">
+        <div id="log-box"></div>
+      </div>
+    </div>
+
+  </div><!-- /dashboard -->
+</div><!-- /main -->
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// =============================================================================
+// CONSTANTS & STATE
+// =============================================================================
+const MAX_PER_SLOT = 6;
+const CLASS_COLOR  = { screws: 0x3a7bd5, nuts: 0xd5913a, bolts: 0x00ff88, washers: 0xaabbcc };
+const TOTAL_SLOTS  = 7;
+const MAX_CAPACITY = TOTAL_SLOTS * MAX_PER_SLOT;
+const SLOT_LABELS  = ['A1','B1','B2','C1','C2','D1','D2'];
+const BOX_COLOR    = 0x4a5568;
+
+// THREE.JS SCENE SETUP
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d0d0d);
+
+const twinPanel = document.getElementById('twin-panel');
+const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+document.getElementById('c').appendChild(renderer.domElement);
+
+// Lighting
+scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(4, 10, 8); sun.castShadow = true;
+scene.add(sun);
+
+// Table & Rack Materials
+const frameMat = new THREE.MeshStandardMaterial({color:0x888e94, metalness:0.8, roughness:0.2});
+const shelfMat = new THREE.MeshStandardMaterial({color:0x2a1a08, roughness:0.95});
+const woodTop  = new THREE.MeshStandardMaterial({color:0x3a2010, roughness:0.8});
+
+// Floor
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(30,30), new THREE.MeshStandardMaterial({color:0x111118}));
+floor.rotation.x = -Math.PI/2; floor.receiveShadow=true; scene.add(floor);
+
+// Table
+function mkbox(w,h,d,mat,x,y,z, parent=scene){
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+  m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true;
+  parent.add(m); return m;
+}
+mkbox(6, 0.09, 2, woodTop, 0, 0.92, 0);
+
+// Rack structure
+const TABLE_TOP=0.92+0.045;
+const COLS=4, COL_SHELF_COUNTS=[1,2,2,2], COL_SPACING=1.0;
+const SHELF_W=0.9, SHELF_D=0.8, SHELF_H=0.04, POST_SIZE=0.07;
+const POST_HEIGHT=3.3;
+
+const originX = -1.5;
+const postXs = [-1.95, -1.05, 0.05, 1.05, 1.95];
+
+postXs.forEach(px => {
+  mkbox(POST_SIZE, POST_HEIGHT, POST_SIZE, frameMat, px, TABLE_TOP + POST_HEIGHT/2, -0.4);
+  mkbox(POST_SIZE, POST_HEIGHT, POST_SIZE, frameMat, px, TABLE_TOP + POST_HEIGHT/2, 0.4);
+});
+
+const slotState = [], slotMeshPool = [], slotInfo = [];
+
+for(let col=0; col<COLS; col++){
+  slotState.push([]); slotMeshPool.push([]); slotInfo.push([]);
+  const bayCX = (postXs[col] + postXs[col+1])/2;
+  for(let row=0; row<COL_SHELF_COUNTS[col]; row++){
+    slotState[col].push([]); slotMeshPool[col].push([]);
+    const shelfY = TABLE_TOP + 0.07 + (POST_HEIGHT * (row+1)/3);
+    mkbox(SHELF_W, SHELF_H, SHELF_D, shelfMat, bayCX, shelfY + SHELF_H/2, 0);
+    slotInfo[col].push({bayCX, shelfY, trayW:SHELF_W, trayD:SHELF_D});
+  }
+}
+
+// Docking Station Tray
+const DOCK_X = -2.5, DOCK_Y = TABLE_TOP + 0.07 + (POST_HEIGHT * 1/3);
+mkbox(0.9, 0.04, 0.8, new THREE.MeshStandardMaterial({color:0xffffff}), DOCK_X, DOCK_Y, 0);
+let dockingBox = null;
+
+// Gantry
+let gantryXGroup=new THREE.Group(), gantryYGroup=new THREE.Group(), gantryZGroup=new THREE.Group();
+gantryXGroup.position.set(-1.0, 0, 0.8);
+scene.add(gantryXGroup);
+mkbox(0.2, 0.1, 0.3, new THREE.MeshStandardMaterial({color:0x161616}), 0, TABLE_TOP+0.1, 0, gantryXGroup);
+
+gantryYGroup.position.set(0, TABLE_TOP+1.5, 0);
+gantryXGroup.add(gantryYGroup);
+mkbox(0.3, 0.1, 0.3, frameMat, 0, 0, 0, gantryYGroup);
+
+gantryZGroup.position.set(-0.3, 0, 0);
+gantryYGroup.add(gantryZGroup);
+mkbox(0.5, 0.02, 0.5, new THREE.MeshStandardMaterial({color:0xffffff}), 0, 0, 0, gantryZGroup);
+
+let carriedBoxMesh = mkbox(0.6, 0.35, 0.6, new THREE.MeshStandardMaterial({color:BOX_COLOR}), 0, 0.18, 0, gantryZGroup);
+carriedBoxMesh.visible = false;
+
+const gantryRanges = { x: [-2.5, 2.5], y: [1, 4], z: [-0.3, 0] };
+let gantryTarget = { x: -1, y: TABLE_TOP+1.5, z: 0 };
+const MM_TO_UNITS_X = 3.745/930, MM_TO_UNITS_Y = 2.928/390, MM_TO_UNITS_Z = 0.2, LERP_SPEED = 0.15;
+
+// MESH MANAGEMENT
+function makeMesh(cls, trayW, trayD) {
+  const group = new THREE.Group();
+  const boxW = trayW * 0.85, boxD = trayD * 0.85, boxH = 0.35;
+  const box = mkbox(boxW, boxH, boxD, new THREE.MeshStandardMaterial({color:CLASS_COLOR[cls]||BOX_COLOR}), 0, boxH/2, 0, group);
+  mkbox(boxW*1.02, boxH*0.1, boxD*1.02, new THREE.MeshStandardMaterial({color:0x222222}), 0, boxH*0.95, 0, group);
+  scene.add(group);
+  return group;
+}
+
+function reflowSlot(col, row) {
+  const items = slotState[col][row], pool = slotMeshPool[col][row];
+  const {bayCX, shelfY} = slotInfo[col][row];
+  while(pool.length) { const m=pool.pop(); scene.remove(m); }
+  if(items.length > 0) {
+    const m = makeMesh(items[0], SHELF_W, SHELF_D);
+    m.position.set(bayCX, shelfY + SHELF_H, 0);
+    pool.push(m);
+  }
+}
+
+function updateDockingBox(items) {
+  if(dockingBox) { scene.remove(dockingBox); dockingBox = null; }
+  if(items && items.length > 0) {
+    dockingBox = makeMesh(items[0], 0.9, 0.8);
+    dockingBox.position.set(DOCK_X, DOCK_Y + 0.04, 0);
+  }
+}
+
+// INTERACTIONS
+function addItem(col, row, cls) {
+  if(slotState[col][row].length >= MAX_PER_SLOT) return;
+  slotState[col][row].push(cls);
+  reflowSlot(col, row); updateUI();
+}
+function removeLast(col, row) {
+  if(!slotState[col][row].length) return;
+  slotState[col][row].pop();
+  reflowSlot(col, row); updateUI();
+}
+function setSlot(col, row, items) {
+  slotState[col][row] = [...items].slice(0, MAX_PER_SLOT);
+  reflowSlot(col, row); updateUI();
+}
+
+// UI UPDATE
+function updateUI() {
+  const classCounts = {screws:0, nuts:0, bolts:0, washers:0};
+  for(let c=0; c<COLS; c++) for(let r=0; r<COL_SHELF_COUNTS[c]; r++) {
+    const items = slotState[c][r], idx = flatIdx(c, r);
+    items.forEach(v => { if(classCounts[v]!==undefined) classCounts[v]++; });
+    document.getElementById(`pips-${c}-${r}`).innerHTML = items.map(t=>`<span class="pip ${t}"></span>`).join('');
+    document.getElementById(`cnt-${c}-${r}`).textContent = `${items.length}/${MAX_PER_SLOT}`;
+    ['screws','nuts','bolts','washers'].forEach((t, i) => {
+      const el = document.getElementById(`${['tsc','tnu','tbo','twa'][i]}-${idx}`);
+      if(el) el.textContent = items.filter(v=>v===t).length;
+    });
+    document.getElementById(`tt-${idx}`).textContent = items.length;
+    document.getElementById(`tb-${idx}`).style.width = (items.length/MAX_PER_SLOT*100)+'%';
+  }
+  const total = Object.values(classCounts).reduce((a,b)=>a+b, 0);
+  Object.keys(classCounts).forEach(k => document.getElementById(`d-${k}`).textContent = classCounts[k]);
+  document.getElementById('d-total').textContent = total;
+  const pct = Math.round(total/MAX_CAPACITY*100);
+  document.getElementById('d-pct').textContent = pct+'%';
+  document.getElementById('d-capbar').style.width = pct+'%';
+  drawChart();
+}
+
+// ANIMATION LOOP
+function animate() {
+  requestAnimationFrame(animate);
+  const w = twinPanel.clientWidth, h = twinPanel.clientHeight;
+  if(renderer.domElement.width !== w || renderer.domElement.height !== h) {
+    renderer.setSize(w, h); camera.aspect = w/h; camera.updateProjectionMatrix();
+  }
+  gantryXGroup.position.x += (gantryTarget.x - gantryXGroup.position.x) * LERP_SPEED;
+  gantryYGroup.position.y += (gantryTarget.y - gantryYGroup.position.y) * LERP_SPEED;
+  gantryZGroup.position.z += (gantryTarget.z - gantryZGroup.position.z) * LERP_SPEED;
+  renderer.render(scene, camera);
+}
+animate();
+
+// WS & LOGIC
+const WS_URL = "ws://" + location.host + "/ws";
+let ws = new WebSocket(WS_URL);
+ws.onmessage = e => {
+  const msg = JSON.parse(e.data);
+  if(msg.type==='inventory') msg.slots.forEach(s=>setSlot(s.col, s.row, s.items));
+  else if(msg.type==='gantry_status') {
+    gantryTarget.x = -1.5 + msg.x * MM_TO_UNITS_X;
+    gantryTarget.y = TABLE_TOP + msg.y * MM_TO_UNITS_Y;
+    gantryTarget.z = -msg.z * MM_TO_UNITS_Z;
+  }
+  else if(msg.type==='gantry_event') {
+    if(/PICK|Docking/i.test(msg.text)) { carriedBoxMesh.visible = true; updateDockingBox([]); }
+    else if(/PLACE|Complete/i.test(msg.text)) carriedBoxMesh.visible = false;
+  }
+};
+
+function setView(v){
+  if(v==='front'){camera.position.set(0, 3, 10); camera.lookAt(0,2,0);}
+  if(v==='iso'){camera.position.set(8, 6, 8); camera.lookAt(0,2,0);}
+  if(v==='top'){camera.position.set(0, 12, 0); camera.lookAt(0,0,0);}
+}
+setView('iso');
+
+function flatIdx(col,row){ let idx=0; for(let c=0;c<col;c++)idx+=COL_SHELF_COUNTS[c]; return idx+row; }
+function toggleSection(b,a){ const el=document.getElementById(b); const op=el.style.display==='none'; el.style.display=op?'block':'none'; document.getElementById(a).textContent=op?'▼':'▶'; }
+
+// Init shelf map
+'ABCD'.split('').forEach((lbl,col)=>{
+  for(let row=COL_SHELF_COUNTS[col]-1;row>=0;row--){
+    const cell=document.createElement('div'); cell.className='shelf-cell';
+    cell.innerHTML=`<div class="cell-label">${SLOT_LABELS[flatIdx(col,row)]}</div><div class="cell-pips" id="pips-${col}-${row}"></div><div class="cell-count" id="cnt-${col}-${row}">0/6</div>`;
+    cell.onclick=e=>addItem(col,row,'screws'); document.getElementById('shelf-map').appendChild(cell);
+  }
+});
+const tbody=document.getElementById('shelf-table');
+for(let i=0;i<7;i++) {
+  const tr=document.createElement('tr'); tr.innerHTML=`<td>${SLOT_LABELS[i]}</td><td class="td-screws" id="tsc-${i}">0</td><td class="td-nuts" id="tnu-${i}">0</td><td class="td-bolts" id="tbo-${i}">0</td><td class="td-washers" id="twa-${i}">0</td><td id="tt-${i}">0</td><td class="td-bar"><div class="mini-bar-bg"><div class="mini-bar-fill" id="tb-${i}"></div></div></td>`;
+  tbody.appendChild(tr);
+}
+
+function drawChart(){} // placeholder
+function sendGantryKey(k){ ws.send(JSON.stringify({type:'gantry_key', key:k, pressed:true})); }
+function sendShelfGoto(s){ ws.send(JSON.stringify({type:'gantry_goto', shelf:s})); }
+</script>
+</body>
+</html>
