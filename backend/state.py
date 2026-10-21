@@ -251,3 +251,9 @@ def update_pending_step(step: str):
         global pending_pick_place
         if pending_pick_place:
             pending_pick_place["step"] = step
+
+
+def get_gantry_busy() -> bool:
+    """Return whether gantry is busy (has a pending operation)."""
+    with _state_lock:
+        return pending_pick_place is not None and pending_pick_place.get("step") != "done"
