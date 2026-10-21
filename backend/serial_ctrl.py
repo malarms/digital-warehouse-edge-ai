@@ -4,15 +4,15 @@ serial_ctrl.py — Integrated Arduino serial controller for Jetson backend.
 Replaces the standalone bridge process. Runs inside the FastAPI application
 lifecycle and communicates via the existing backend state and WebSocket manager.
 
-Protocol assumptions (from bridge v7 & firmware):
-- Shelf movement commands: single char '1'..'8' (docking=1, A=2, B=3, C=4, D=5, E=6, F=7, G=8)
+Protocol assumptions (from gantry_controller.ino v8):
+- Shelf movement commands: single char '1'..'7' (docking=1, A=2, B=3, C=4, D=5, E=6, F=7)
 - G-code XY moves: 'G<x>,<y>\n'
 - Manual jog keys: w/s/a/d (lowercase press, uppercase release), u/n for Z
-- Home keys: z/h/j
+- Home keys: h/j/z
 - Speed keys: +/-
 - Stop: space character ' '
 - Arduino responses:
-  - Position: 'POS X:<x> Y:<y> Z:<z> [DELAY X:<dx> Y:<dy> Z:<dz>]'
+  - Position: 'POS X:<x> Y:<y> Z:<z> | RAW_STEPS X:<x> Y:<y> Z:<z> | DELAY X:<dx> Y:<dy> Z:<dz>'
   - Shelf occupancy: 'SHELF docking:1 b:0 c:1 d:0' (1=filled)
   - Events: '>> Starting sequence', '>> Sequence COMPLETE', 'Sequence aborted', etc.
 """
