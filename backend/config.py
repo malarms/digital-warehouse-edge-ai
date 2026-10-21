@@ -5,8 +5,12 @@ Uses best.pt model with 4 classes:
   Bolt, Nut, Screw, Washer
 """
 
+from backend.paths import get_model_path, get_warp_path, get_roi_path, get_template_path
+
 # ── Model ──────────────────────────────────────────────────────────────────
-MODEL_PATH     = "D:\\Codes\\warehousing3\\best (1) (1).pt"
+# Model path is resolved dynamically; prefer best.pt (primary)
+# Use get_model_path(prefer_alt=True) for the alternate model
+MODEL_PATH = str(get_model_path(prefer_alt=False))
 IMGSZ          = 512
 CONF           = 0.25   # detection threshold — all boxes drawn on debug window
 DASHBOARD_CONF = 0.70   # minimum confidence to count into inventory + dashboard
@@ -20,10 +24,10 @@ INFER_EVERY  = 1.0      # seconds between inference passes
 # ── Perspective warp ───────────────────────────────────────────────────────
 WARP_W    = 500
 WARP_H    = 400
-WARP_FILE = "warp.npy"
+WARP_FILE = str(get_warp_path())
 
 # ── Shelf ROI ──────────────────────────────────────────────────────────────
-ROI_FILE = "shelf_rois.json"
+ROI_FILE = str(get_roi_path())
 
 DEFAULT_REGIONS: dict[str, tuple[int, int, int, int]] = {
     "A": (54, 0, 437, 365),
@@ -74,3 +78,9 @@ FONT      = 0   # cv2.FONT_HERSHEY_SIMPLEX
 
 # ── Shelf capacity ─────────────────────────────────────────────────────────
 MAX_ITEMS_PER_SHELF = 1
+
+# ── UI / Calibration constants (used by run.py) ─────────────────────────────
+SHELF_LABELS = ["A", "B", "C", "D", "E", "F", "G"]
+COLOR_ROI = (0, 220, 220)
+COLOR_CORNER = (0, 255, 0)
+COLOR_DRAW = (0, 100, 255)

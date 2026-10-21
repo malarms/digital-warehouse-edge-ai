@@ -51,6 +51,8 @@ from backend.config import (
     MAX_ITEMS_PER_SHELF,
     NUM_CLASSES,
 )
+from backend.paths import get_warp_path
+from backend.camera import open_camera
 from backend.inventory import (
     SHELF_REGIONS,
     blank_inventory,
@@ -391,8 +393,8 @@ def _fire_alerts(inventory: dict):
 
 def inference_loop():
     # Open camera
-    cap = cv2.VideoCapture(CAMERA_INDEX, cv2.CAP_DSHOW)
-    if not cap.isOpened():
+    cap = open_camera(CAMERA_INDEX)
+    if cap is None:
         logger.error(f"Cannot open camera {CAMERA_INDEX}. Inference loop aborted.")
         return
 

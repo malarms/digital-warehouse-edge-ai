@@ -22,13 +22,26 @@ logging.basicConfig(
 import backend.state as state
 from backend.inference import start_inference_thread
 from backend.websocket import manager
+from backend.config import MODEL_PATH
 
 # Setup logger
 logger = logging.getLogger("warehouse.app")
 
 # Load YOLO model on startup
 from ultralytics import YOLO
-state.model = YOLO(r"D:\Codes\warehousing3\best.pt")
+state.model = YOLO(MODEL_PATH)
+
+# Load saved warp matrix if available
+from backend.paths import get_warp_path
+import numpy as np
+import os as _os
+_warp_path = get_warp_path()
+if _warp_path.exists():
+    try:
+        state.warp_matrix = np.load(_warp_path)
+        logger.info(f"Warp matrix loaded from {_warp_path}")
+    except Exception as e:
+        logger.warning(f"Failed to load warp matrix: {e}")
 
 app = FastAPI()
 
@@ -126,14 +139,16 @@ async def websocket_endpoint(websocket: WebSocket):
 
 # ── API endpoints ─────────────────────────────────────────────────────────
 
+from backend.paths import get_template_path
+
 @app.get("/")
 async def root():
-    return FileResponse(r"D:\Codes\warehousing3\templates\index.html")
+    return FileResponse(get_template_path())
 
 
 @app.get("/dashboard")
 async def dashboard():
-    return FileResponse(r"D:\Codes\warehousing3\templates\index.html")
+    return FileResponse(get_template_path())
 
 
 @app.post("/manual/toggle")

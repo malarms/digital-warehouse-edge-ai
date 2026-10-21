@@ -2,13 +2,16 @@
 run.py — Smart Warehouse Digital Twin entry point.
 
 Workflow:
-  1. Open camera, flush buffer, grab reference frame
-  2. STEP 1 — Perspective corner calibration (4-click warp)
-  3. STEP 2 — Shelf ROI drawing (A–G)
-  4. STEP 3 — Launch FastAPI server in background (uvicorn)
-  5. STEP 4 — Live debug window (reads backend.state.debug_frame)
+  1. Load or create perspective warp (warp.npy)
+  2. Load or create shelf ROIs (shelf_rois.json)
+  3. Launch FastAPI server in background (uvicorn)
+  4. Live debug window (reads backend.state.debug_frame)
 
-Keys / controls documented inline.
+Usage:
+  python run.py                    # Non-interactive, reuse saved calibration
+  python run.py --calibrate        # Force interactive calibration
+  python run.py --camera 1         # Use camera index 1
+  python run.py --help             # Show help
 """
 
 import cv2
@@ -19,29 +22,42 @@ import uvicorn
 import os
 import json
 import sys
+import argparse
+from pathlib import Path
 
-# ── Config (mirrors backend/config.py — kept here to avoid importing FastAPI
-#    before the server thread starts) ─────────────────────────────────────
-CAMERA_INDEX = 0
-WARP_W       = 500
-WARP_H       = 400
-WARP_FILE    = "warp.npy"
-ROI_FILE     = "shelf_rois.json"
-FONT         = cv2.FONT_HERSHEY_SIMPLEX
-SHELF_LABELS = ["A", "B", "C", "D", "E", "F", "G"]
-COLOR_ROI    = (0, 220, 220)
-COLOR_CORNER = (0, 255, 0)
-COLOR_DRAW   = (0, 100, 255)
+# Add backend to path for imports
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from backend.config import (
+    WARP_W, WARP_H, WARP_FILE, ROI_FILE,
+    FONT, SHELF_LABELS, COLOR_ROI, COLOR_CORNER, COLOR_DRAW,
+    CAMERA_INDEX as DEFAULT_CAMERA_INDEX,
+)
+from backend.paths import get_warp_path, get_roi_path
 
 
 # =============================================================================
-# UTILITY — open camera safely
-# =======================================================================q======
+# UTILITY — open camera safely (cross-platform)
+# =============================================================================
 def open_camera(index: int) -> cv2.VideoCapture:
-    for backend in (cv2.CAP_DSHOW, cv2.CAP_ANY):
+    """Open camera with cross-platform backend selection."""
+    # On Linux/Jetson, use V4L2; on Windows, try DSHOW then default
+    backends = []
+    if sys.platform.startswith('linux'):
+        backends = [cv2.CAP_V4L2, cv2.CAP_ANY]
+    elif sys.platform == 'win32':
+        backends = [cv2.CAP_DSHOW, cv2.CAP_ANY]
+    else:
+        backends = [cv2.CAP_ANY]
+
+    for backend in backends:
         cap = cv2.VideoCapture(index, backend)
         if cap.isOpened():
+            # Minimize buffer for low latency
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             return cap
+
+    # Last resort: default
     return cv2.VideoCapture(index)
 
 
@@ -58,7 +74,48 @@ def grab_frame(index: int) -> np.ndarray | None:
 
 
 # =============================================================================
-# STEP 1 — CORNER SELECTION + PERSPECTIVE WARP
+# WARP / ROI LOADING — reuse saved files if valid
+# =============================================================================
+def load_warp_matrix() -> np.ndarray | None:
+    """Load warp matrix from file if valid."""
+    warp_path = get_warp_path()
+    if warp_path.exists():
+        try:
+            M = np.load(warp_path)
+            if M.shape == (3, 3):
+                print(f"Loaded warp matrix from {warp_path}")
+                return M
+            else:
+                print(f"Warning: warp matrix has invalid shape {M.shape}, ignoring")
+        except Exception as e:
+            print(f"Warning: failed to load warp matrix: {e}")
+    return None
+
+
+def save_warp_matrix(M: np.ndarray):
+    """Save warp matrix to file."""
+    warp_path = get_warp_path()
+    np.save(warp_path, M)
+    print(f"Warp matrix saved → {warp_path}")
+
+
+def load_shelf_rois() -> dict:
+    """Load shelf ROIs from file if valid."""
+    roi_path = get_roi_path()
+    if roi_path.exists():
+        try:
+            with open(roi_path) as f:
+                raw = json.load(f)
+            regions = {k: tuple(v) for k, v in raw.items()}
+            print(f"Loaded {len(regions)} ROIs from {roi_path}: {sorted(regions)}")
+            return regions
+        except Exception as e:
+            print(f"Warning: failed to load ROIs: {e}")
+    return {}
+
+
+# =============================================================================
+# STEP 1 — CORNER SELECTION + PERSPECTIVE WARP (interactive)
 # =============================================================================
 def step1_corner_calibration(raw_frame: np.ndarray) -> np.ndarray | None:
     """
@@ -85,8 +142,6 @@ def step1_corner_calibration(raw_frame: np.ndarray) -> np.ndarray | None:
     cv2.resizeWindow(WIN, 960, 640)
     cv2.setMouseCallback(WIN, on_click)
 
-    warp_M = None
-
     while True:
         disp = raw_frame.copy()
 
@@ -104,11 +159,11 @@ def step1_corner_calibration(raw_frame: np.ndarray) -> np.ndarray | None:
             src = np.array(corners, dtype=np.float32)
             dst = np.array([[0, 0], [WARP_W, 0],
                             [WARP_W, WARP_H], [0, WARP_H]], dtype=np.float32)
-            M       = cv2.getPerspectiveTransform(src, dst)
+            M = cv2.getPerspectiveTransform(src, dst)
             preview = cv2.warpPerspective(raw_frame, M, (WARP_W, WARP_H))
-            scale   = 200 / WARP_W
-            small   = cv2.resize(preview, (200, int(WARP_H * scale)))
-            sh, sw  = small.shape[:2]
+            scale = 200 / WARP_W
+            small = cv2.resize(preview, (200, int(WARP_H * scale)))
+            sh, sw = small.shape[:2]
             ox = disp.shape[1] - sw - 10
             oy = 50
             disp[oy:oy + sh, ox:ox + sw] = small
@@ -123,27 +178,27 @@ def step1_corner_calibration(raw_frame: np.ndarray) -> np.ndarray | None:
         key = cv2.waitKey(20) & 0xFF
 
         if key == 13 and len(corners) == 4:   # ENTER
-            src    = np.array(corners, dtype=np.float32)
-            dst    = np.array([[0, 0], [WARP_W, 0],
-                               [WARP_W, WARP_H], [0, WARP_H]], dtype=np.float32)
-            warp_M = cv2.getPerspectiveTransform(src, dst)
-            np.save(WARP_FILE, warp_M)
-            print(f"Warp matrix saved → {WARP_FILE}")
-            warped = cv2.warpPerspective(raw_frame, warp_M, (WARP_W, WARP_H))
+            src = np.array(corners, dtype=np.float32)
+            dst = np.array([[0, 0], [WARP_W, 0],
+                           [WARP_W, WARP_H], [0, WARP_H]], dtype=np.float32)
+            M = cv2.getPerspectiveTransform(src, dst)
+            save_warp_matrix(M)
+            warped = cv2.warpPerspective(raw_frame, M, (WARP_W, WARP_H))
             cv2.destroyAllWindows()
             return warped
 
         if key == 27:                          # ESC
             print("Warp skipped — using raw frame.")
-            if os.path.exists(WARP_FILE):
-                os.remove(WARP_FILE)
-                print(f"Removed old {WARP_FILE}")
+            warp_path = get_warp_path()
+            if warp_path.exists():
+                warp_path.unlink()
+                print(f"Removed old {warp_path}")
             cv2.destroyAllWindows()
             return raw_frame.copy()
 
 
 # =============================================================================
-# STEP 2 — DRAW SHELF ROIs
+# STEP 2 — DRAW SHELF ROIs (interactive)
 # =============================================================================
 def step2_roi_drawing(base_frame: np.ndarray) -> dict:
     """
@@ -204,7 +259,7 @@ def step2_roi_drawing(base_frame: np.ndarray) -> dict:
 
         # Status bar
         assigned = sorted(shelf_regions.keys())
-        missing  = [l for l in SHELF_LABELS if l not in shelf_regions]
+        missing = [l for l in SHELF_LABELS if l not in shelf_regions]
         cv2.rectangle(disp, (0, 0), (disp.shape[1], 42), (0, 0, 0), -1)
         cv2.putText(disp,
                     f"Done: {assigned}   Missing: {missing}   ENTER=finish",
@@ -234,9 +289,10 @@ def step2_roi_drawing(base_frame: np.ndarray) -> dict:
     cv2.destroyAllWindows()
 
     if shelf_regions:
-        with open(ROI_FILE, "w") as f:
+        roi_path = get_roi_path()
+        with open(roi_path, "w") as f:
             json.dump(shelf_regions, f, indent=2)
-        print(f"\nROIs saved → {ROI_FILE}")
+        print(f"\nROIs saved → {roi_path}")
         for lbl in SHELF_LABELS:
             if lbl in shelf_regions:
                 r = shelf_regions[lbl]
@@ -305,23 +361,72 @@ def live_debug_window(server: uvicorn.Server, server_thread: threading.Thread):
 # MAIN
 # =============================================================================
 def main():
+    parser = argparse.ArgumentParser(
+        description="Smart Warehouse Digital Twin — Startup",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__
+    )
+    parser.add_argument(
+        "--calibrate", action="store_true",
+        help="Force interactive calibration (perspective warp + shelf ROIs)"
+    )
+    parser.add_argument(
+        "--camera", type=int, default=DEFAULT_CAMERA_INDEX,
+        help=f"Camera index (default: {DEFAULT_CAMERA_INDEX})"
+    )
+    parser.add_argument(
+        "--no-debug", action="store_true",
+        help="Skip debug window, run server only"
+    )
+    args = parser.parse_args()
+
     print("=" * 60)
     print("  Smart Warehouse Digital Twin — Startup")
     print("=" * 60)
 
+    camera_index = args.camera
+    force_calibrate = args.calibrate
+
     # ── Open camera & grab reference frame ────────────────────────────────
-    print(f"\nOpening camera {CAMERA_INDEX}...")
-    raw_frame = grab_frame(CAMERA_INDEX)
+    print(f"\nOpening camera {camera_index}...")
+    raw_frame = grab_frame(camera_index)
     if raw_frame is None:
-        print(f"ERROR: Cannot open camera {CAMERA_INDEX}. Exiting.")
+        print(f"ERROR: Cannot open camera {camera_index}. Exiting.")
         sys.exit(1)
     print(f"Camera OK — {raw_frame.shape[1]}x{raw_frame.shape[0]}")
 
-    # ── Step 1: corner calibration ────────────────────────────────────────
-    base_frame = step1_corner_calibration(raw_frame)
+    # ── Load or create warp matrix ────────────────────────────────────────
+    warp_M = load_warp_matrix()
+    if warp_M is not None and not force_calibrate:
+        print("Using saved warp matrix.")
+        base_frame = cv2.warpPerspective(raw_frame, warp_M, (WARP_W, WARP_H))
+    else:
+        if force_calibrate:
+            print("Forcing calibration...")
+        else:
+            print("No valid warp matrix found — starting calibration.")
+        base_frame = step1_corner_calibration(raw_frame)
+        if base_frame is None:
+            print("Calibration failed. Exiting.")
+            sys.exit(1)
 
-    # ── Step 2: ROI drawing ───────────────────────────────────────────────
-    step2_roi_drawing(base_frame)
+    # ── Load or create shelf ROIs ─────────────────────────────────────────
+    shelf_regions = load_shelf_rois()
+    if shelf_regions and not force_calibrate:
+        print("Using saved shelf ROIs.")
+    else:
+        if force_calibrate:
+            print("Forcing ROI calibration...")
+        else:
+            print("No valid shelf ROIs found — starting ROI drawing.")
+        step2_roi_drawing(base_frame)
+        # Reload after potential save
+        shelf_regions = load_shelf_rois()
+
+    # Reload config to pick up new ROI file
+    from importlib import reload
+    import backend.inventory as inventory_module
+    reload(inventory_module)
 
     # ── Step 3: start server ──────────────────────────────────────────────
     print("\nStarting FastAPI server on http://0.0.0.0:8000 ...")
@@ -339,18 +444,29 @@ def main():
     print("  Status    : http://localhost:8000/status")
 
     # ── Step 4: live debug window (blocks until Q pressed) ────────────────
-    live_debug_window(server, server_thread)
+    if not args.no_debug:
+        live_debug_window(server, server_thread)
 
-    # ── Keep alive until Ctrl+C ───────────────────────────────────────────
-    print("\nPress Ctrl+C to stop the server.")
-    try:
-        while server_thread.is_alive():
-            time.sleep(1)
-    except KeyboardInterrupt:
-        print("\nStopping server...")
-        server.should_exit = True
-        server_thread.join(timeout=5)
-        print("Done.")
+        # ── Keep alive until Ctrl+C ───────────────────────────────────────────
+        print("\nPress Ctrl+C to stop the server.")
+        try:
+            while server_thread.is_alive():
+                time.sleep(1)
+        except KeyboardInterrupt:
+            print("\nStopping server...")
+            server.should_exit = True
+            server_thread.join(timeout=5)
+            print("Done.")
+    else:
+        print("\nRunning headless (--no-debug). Press Ctrl+C to stop.")
+        try:
+            while server_thread.is_alive():
+                time.sleep(1)
+        except KeyboardInterrupt:
+            print("\nStopping server...")
+            server.should_exit = True
+            server_thread.join(timeout=5)
+            print("Done.")
 
 
 if __name__ == "__main__":
