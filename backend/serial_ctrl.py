@@ -38,48 +38,85 @@ logger = logging.getLogger("warehouse.serial")
 
 # ── Mappings ────────────────────────────────────────────────────────────────
 
-# Shelf name -> Arduino command char (matches bridge v7 + inference.py)
-# NOTE: Bridge used lowercase a-f, inference uses uppercase A-G.
-# Firmware expects single char per shelf. We use uppercase to match inference.
+# Shelf name -> Arduino command char (MUST match firmware gantry_controller.ino)
+# Firmware v8 sequences (lines 353-359):
+#   '1' = SEQ_DOCKING
+#   '2' = SEQ_A
+#   '3' = SEQ_B
+#   '4' = SEQ_C
+#   '5' = SEQ_D
+#   '6' = SEQ_E
+#   '7' = SEQ_F
+# NOTE: Firmware ONLY has 6 shelves (A-F), NO G shelf!
 SHELF_TO_CMD = {
     "docking": "1",
-    "A": "2", "B": "3", "C": "4", "D": "5", "E": "6", "F": "7", "G": "8",
+    "A": "2", "B": "3", "C": "4", "D": "5", "E": "6", "F": "7",
 }
 
 # Reverse mapping for parsing Arduino 'SHELF' messages
 CMD_TO_SHELF = {v: k for k, v in SHELF_TO_CMD.items()}
 
 # Frontend shelf names (from SHELF_COORDS_MM in index.html)
-FRONTEND_SHELVES = {"docking", "A", "B", "C", "D", "E", "F"}  # No G in frontend
+# Frontend has: docking, A, B, C, D, E, F (no G)
+FRONTEND_SHELVES = {"docking", "A", "B", "C", "D", "E", "F"}
 
-# Arduino IR sensor shelf names (from bridge: docking, b, c, d)
+# Arduino IR sensor shelf names (from firmware IR_NAMES: {"docking", "b", "c", "d"})
 # Frontend expects 'A' for docking, 'B'/'C'/'D' for others
 IR_TO_FRONTEND = {
     "docking": "A",
     "b": "B", "c": "C", "d": "D",
 }
 
-# Key mappings for manual control (from bridge)
+# Valid shelves that can be commanded (excludes G which doesn't exist in firmware)
+VALID_SHELVES = set(SHELF_TO_CMD.keys())
+
+# Key mappings for manual control (MUST match firmware gantry_controller.ino)
+# Firmware v8 (lines 360-381):
+#   'w' = X+ (DIR1 HIGH), 'W' = X stop
+#   's' = X- (DIR1 LOW),  'S' = X stop
+#   'a' = Y+ (Y_POS),     'A' = Y stop
+#   'd' = Y- (Y_NEG),     'D' = Y stop
+#   'u' = Z+ (Z_POS),     'U' = Z stop
+#   'n' = Z- (Z_NEG),     'N' = Z stop
+#   'h' = homeX, 'j' = homeY, 'z' = home all
+#   '+' = speed up, '-' = speed down
+#   ' ' (space) = emergency stop
 KEY_MAP_DOWN = {
     'w': 'w', 's': 's', 'a': 'a', 'd': 'd',
-    'arrowup': 'u', 'arrowdown': 'n',
+    'u': 'u', 'n': 'n',
 }
-KEY_MAP_UP = {k: v.upper() for k, v in KEY_MAP_DOWN.items()}
+KEY_MAP_UP = {
+    'w': 'W', 's': 'S', 'a': 'A', 'd': 'D',
+    'u': 'U', 'n': 'N',
+}
 
-HOME_KEYS = {'z': 'z', 'h': 'h', 'j': 'j'}
-SPEED_KEYS = {'+': '+', '=': '+', '-': '-', '_': '-'}
+# Home keys from firmware: h=homeX, j=homeY, z=homeAll
+HOME_KEYS = {'h': 'h', 'j': 'j', 'z': 'z'}
+SPEED_KEYS = {'+': '+', '-': '-'}
 
 STOP_KEYS = {'escape', 'esc', ' ', 'space', 'spacebar', 'x', 'q'}
 STOP_TYPES = {'gantry_stop', 'stop', 'abort', 'gantry_abort', 'estop'}
 
-# Regexes for Arduino responses
+# Regexes for Arduino responses (MUST match firmware gantry_controller.ino v8)
+# Position: "POS X:<x> Y:<y> Z:<z> | RAW_STEPS X:<x> Y:<y> Z:<z> | DELAY X:<dx> Y:<dy> Z:<dz>"
 POS_RE = re.compile(
     r'POS\s+X:\s*(-?[\d.]+)\s+Y:\s*(-?[\d.]+)\s+Z:\s*(-?[\d.]+)'
-    r'(?:.*?DELAY\s+X:\s*(\d+)\s+Y:\s*(\d+)\s+Z:\s*(\d+))?'
+    r'(?:\s*\|\s*RAW_STEPS\s+X:\s*(-?\d+)\s+Y:\s*(-?\d+)\s+Z:\s*(-?\d+))?'
+    r'(?:\s*\|\s*DELAY\s+X:\s*(\d+)\s+Y:\s*(\d+)\s+Z:\s*(\d+))?'
 )
 
+# Shelf occupancy: "SHELF docking:1 b:0 c:1 d:0"
 SHELF_RE = re.compile(r'^SHELF\s+(.+)$')
 
+# Event detection (firmware lines):
+# ">> Starting sequence: ..."
+# ">> Waypoint X/Y: ..."
+# ">> Sequence Shelf A COMPLETE"
+# "Sequence aborted."
+# "Goto complete."
+# "X zeroed."
+# "Y zeroed."
+# "All 3 axes zeroed."
 EVENT_RE = re.compile(
     r'^(>> Starting sequence|>> Sequence|>> Waypoint|Sequence aborted|'
     r'Sequence already running|Goto complete|Goto in progress|'
@@ -376,6 +413,9 @@ class SerialController:
                 self._gantry.queue.clear()
 
     def _parse_position(self, line: str) -> Optional[dict]:
+        """Parse firmware POS line:
+        'POS X:123.4 Y:56.7 Z:8.9 | RAW_STEPS X:1234 Y:567 Z:89 | DELAY X:200 Y:100 Z:200'
+        """
         m = POS_RE.match(line)
         if not m:
             return None
@@ -384,10 +424,16 @@ class SerialController:
             "y": float(m.group(2)),
             "z": float(m.group(3)),
         }
+        # RAW_STEPS (groups 4,5,6) - optional
         if m.group(4):
-            out["delay_x"] = int(m.group(4))
-            out["delay_y"] = int(m.group(5))
-            out["delay_z"] = int(m.group(6))
+            out["raw_x"] = int(m.group(4))
+            out["raw_y"] = int(m.group(5))
+            out["raw_z"] = int(m.group(6))
+        # DELAY (groups 7,8,9) - optional
+        if m.group(7):
+            out["delay_x"] = int(m.group(7))
+            out["delay_y"] = int(m.group(8))
+            out["delay_z"] = int(m.group(9))
         return out
 
     def _parse_shelf(self, line: str) -> Optional[dict]:

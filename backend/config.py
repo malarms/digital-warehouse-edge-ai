@@ -36,7 +36,6 @@ DEFAULT_REGIONS: dict[str, tuple[int, int, int, int]] = {
     "D": (268, 190, 368, 341),
     "E": (270, 23,  371, 172),
     "F": (390, 192, 490, 335),
-    "G": (391, 22,  491, 171),
 }
 
 SHELF_TO_SLOT: dict[str, tuple[int, int]] = {
@@ -46,7 +45,6 @@ SHELF_TO_SLOT: dict[str, tuple[int, int]] = {
     "D": (2, 0),
     "E": (2, 1),
     "F": (3, 0),
-    "G": (3, 1),
 }
 
 # ── Docking Point ROI (camera fixed above docking point) ───────────────────

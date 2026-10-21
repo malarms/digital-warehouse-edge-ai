@@ -303,8 +303,9 @@ def run_inference(frame: np.ndarray) -> tuple[dict, np.ndarray]:
             logger.debug(f"inference.py: class={majority_class}, target_shelf={target_shelf}")
 
             if target_shelf:
-                # Map shelf to Arduino sequence number
-                shelf_sequence_map = {"A": "2", "B": "3", "C": "4", "D": "5", "E": "6", "F": "7", "G": "8"}
+                # Map shelf to Arduino sequence number (MUST match firmware gantry_controller.ino)
+                # Firmware has: docking=1, A=2, B=3, C=4, D=5, E=6, F=7 (NO G shelf)
+                shelf_sequence_map = {"A": "2", "B": "3", "C": "4", "D": "5", "E": "6", "F": "7"}
                 place_sequence = shelf_sequence_map.get(target_shelf, "2")
 
                 # Set pending pick/place for auto mode

@@ -2071,7 +2071,7 @@ function renderVerification(v) {
   // Build per-class breakdown from current slot state for this shelf
   const shelfKey = v.shelf;  // e.g. "A"
   // Map shelf letter to col,row
-  const shelfToSlot = {A:[0,0],B:[1,0],C:[1,1],D:[2,0],E:[2,1],F:[3,0],G:[3,1]};
+  const shelfToSlot = {A:[0,0],B:[1,0],C:[1,1],D:[2,0],E:[2,1],F:[3,0]};
   const slotCoords  = shelfToSlot[shelfKey];
   const items = slotCoords ? slotState[slotCoords[0]][slotCoords[1]] : [];
 

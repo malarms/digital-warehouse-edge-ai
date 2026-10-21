@@ -55,7 +55,7 @@ def reload_regions():
 
 def blank_inventory() -> dict:
     """Return a zero-filled inventory for all known shelves and classes.
-    Uses SHELF_TO_SLOT (which has all shelves A-G) instead of SHELF_REGIONS
+    Uses SHELF_TO_SLOT (which has all shelves A-F) instead of SHELF_REGIONS
     (which is loaded from shelf_rois.json and may only have shelf A).
     """
     return {
